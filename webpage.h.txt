@@ -1,0 +1,208 @@
+// webpage.h — Interface web embarcada (servida pela ESP32)
+// Mantida em PROGMEM para nao ocupar RAM.
+#pragma once
+
+const char index_html[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Supervisao Biometrica</title>
+<style>
+  :root{
+    --bg:#0d100f; --panel:#14181a; --panel2:#1b2124;
+    --line:#283034; --txt:#dfe6e4; --dim:#7f8c8a;
+    --acc:#ffb000;            /* ambar de instrumento */
+    --ok:#39d98a; --err:#ff5c5c; --busy:#ffb000;
+    --mono:"SFMono-Regular",ui-monospace,"Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);
+    background-image:radial-gradient(circle at 1px 1px,#1b2124 1px,transparent 0);
+    background-size:22px 22px;min-height:100vh;
+  }
+  .wrap{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+  header{display:flex;align-items:center;gap:12px;padding:8px 2px 18px;border-bottom:1px solid var(--line)}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--err);box-shadow:0 0 10px currentColor;flex:0 0 auto}
+  .dot.on{background:var(--ok);color:var(--ok)}
+  h1{font-size:15px;letter-spacing:.18em;text-transform:uppercase;margin:0;font-weight:600}
+  header .sub{font-family:var(--mono);font-size:11px;color:var(--dim);margin-left:auto}
+
+  .status{
+    margin:18px 0;border:1px solid var(--line);border-left:3px solid var(--dim);
+    background:var(--panel);border-radius:6px;padding:16px 18px;min-height:58px;
+    display:flex;align-items:center;gap:14px;transition:border-color .2s;
+  }
+  .status.busy{border-left-color:var(--busy)}
+  .status.ok{border-left-color:var(--ok)}
+  .status.err{border-left-color:var(--err)}
+  .status .tag{font-family:var(--mono);font-size:10px;letter-spacing:.15em;color:var(--dim);text-transform:uppercase}
+  .status .msg{font-size:16px}
+  .spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--busy);border-radius:50%;animation:s .8s linear infinite;display:none}
+  .status.busy .spin{display:block}
+  @keyframes s{to{transform:rotate(360deg)}}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:560px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+  .card h2{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--dim);margin:0 0 14px;font-weight:600}
+
+  .gauge{display:flex;align-items:baseline;gap:8px;font-family:var(--mono)}
+  .gauge b{font-size:42px;color:var(--acc);line-height:1;font-weight:600}
+  .gauge span{color:var(--dim);font-size:14px}
+  .bar{height:6px;background:var(--panel2);border-radius:4px;margin-top:14px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .4s}
+
+  label{display:block;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase;margin:0 0 5px}
+  input{
+    width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    font-family:var(--mono);font-size:15px;padding:10px 12px;border-radius:5px;margin-bottom:12px;
+  }
+  input:focus{outline:none;border-color:var(--acc)}
+  .row{display:flex;gap:10px}
+  .row .id{flex:0 0 90px}
+
+  button{
+    font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:.03em;cursor:pointer;
+    border:1px solid var(--line);background:var(--panel2);color:var(--txt);
+    padding:11px 14px;border-radius:5px;width:100%;transition:.15s;
+  }
+  button:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--acc);color:#1a1300;border-color:var(--acc)}
+  button.primary:hover:not(:disabled){filter:brightness(1.1);color:#1a1300}
+
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);text-align:left;padding:0 0 8px;font-weight:600}
+  td{padding:9px 0;border-top:1px solid var(--line);font-family:var(--mono)}
+  td.nm{font-family:var(--sans)}
+  .idtag{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 8px;color:var(--acc)}
+  .del{width:auto;padding:5px 10px;font-size:11px}
+  .del:hover:not(:disabled){border-color:var(--err);color:var(--err)}
+  .empty{color:var(--dim);font-size:13px;padding:16px 0;text-align:center}
+  .danger{margin-top:14px}
+  .danger button:hover:not(:disabled){border-color:var(--err);color:var(--err)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="dot" id="conn"></span>
+    <h1>Supervisao Biometrica</h1>
+    <span class="sub" id="host">AS608 &middot; ESP32</span>
+  </header>
+
+  <div class="status" id="status">
+    <div class="spin"></div>
+    <div>
+      <div class="tag" id="stag">Sistema</div>
+      <div class="msg" id="smsg">Conectando...</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Banco do Sensor</h2>
+      <div class="gauge"><b id="count">--</b><span>/ <span id="cap">--</span> digitais</span></div>
+      <div class="bar"><i id="barfill"></i></div>
+    </div>
+    <div class="card">
+      <h2>Identificar</h2>
+      <p style="margin:0 0 14px;color:var(--dim);font-size:13px">Encoste um dedo para descobrir de quem e.</p>
+      <button id="btnId" onclick="identify()">Ler digital agora</button>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h2>Cadastrar nova digital</h2>
+    <div class="row">
+      <div class="id">
+        <label>ID</label>
+        <input id="inId" type="number" min="1" placeholder="1">
+      </div>
+      <div style="flex:1">
+        <label>Nome</label>
+        <input id="inName" type="text" maxlength="32" placeholder="Ex: Joao Silva">
+      </div>
+    </div>
+    <button class="primary" id="btnEnroll" onclick="enroll()">Iniciar cadastro</button>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h2>Digitais cadastradas</h2>
+    <table>
+      <thead><tr><th style="width:70px">ID</th><th>Nome</th><th style="width:90px"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="emptyMsg" style="display:none">Nenhum nome cadastrado ainda.</div>
+    <div class="danger"><button onclick="clearAll()" id="btnClear">Apagar TODAS as digitais</button></div>
+  </div>
+</div>
+
+<script>
+let ws, locked=false;
+const $=id=>document.getElementById(id);
+
+function connect(){
+  ws=new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen =()=>{ $('conn').classList.add('on'); setStatus('sistema','Sistema online.'); };
+  ws.onclose=()=>{ $('conn').classList.remove('on'); setStatus('err','Conexao perdida. Reconectando...'); setLock(false); setTimeout(connect,1500); };
+  ws.onmessage=e=>handle(JSON.parse(e.data));
+}
+function send(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
+
+function handle(m){
+  if(m.type==='status') setStatus(m.state,m.msg);
+  if(m.type==='busy')   setLock(m.busy);
+  if(m.type==='list')   renderList(m);
+  if(m.type==='result'){
+    if(m.ok) setStatus('ok',`Identificado: ID ${m.id} (${m.name||'sem nome'}) - confianca ${m.confidence}`);
+    else     setStatus('err','Digital nao reconhecida.');
+  }
+}
+
+function setStatus(state,msg){
+  const s=$('status'); s.className='status'+(state==='ok'?' ok':state==='err'?' err':state==='busy'?' busy':'');
+  $('stag').textContent={ok:'Sucesso',err:'Atencao',busy:'Aguardando',sistema:'Sistema'}[state]||'Sistema';
+  $('smsg').textContent=msg;
+}
+function setLock(b){
+  locked=b;
+  ['btnId','btnEnroll','btnClear'].forEach(id=>$(id).disabled=b);
+  document.querySelectorAll('.del').forEach(x=>x.disabled=b);
+}
+function renderList(m){
+  $('count').textContent=m.count; $('cap').textContent=m.capacity;
+  $('barfill').style.width=m.capacity?Math.min(100,m.count/m.capacity*100)+'%':'0';
+  const tb=$('rows'); tb.innerHTML='';
+  const items=(m.items||[]).sort((a,b)=>a.id-b.id);
+  $('emptyMsg').style.display=items.length?'none':'block';
+  for(const it of items){
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><span class="idtag">${it.id}</span></td><td class="nm">${esc(it.name)}</td>`+
+      `<td><button class="del" onclick="del(${it.id})">Apagar</button></td>`;
+    tb.appendChild(tr);
+  }
+}
+function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
+
+function enroll(){
+  if(locked)return;
+  const id=parseInt($('inId').value,10), name=$('inName').value.trim();
+  if(!id||id<1){ setStatus('err','Informe um ID valido (>= 1).'); return; }
+  if(!name){ setStatus('err','Informe um nome.'); return; }
+  send({cmd:'enroll',id,name});
+  $('inName').value=''; $('inId').value='';
+}
+function identify(){ if(!locked) send({cmd:'identify'}); }
+function del(id){ if(!locked && confirm('Apagar digital ID '+id+'?')) send({cmd:'delete',id}); }
+function clearAll(){ if(!locked && confirm('Apagar TODAS as digitais do sensor? Esta acao nao pode ser desfeita.')) send({cmd:'clear'}); }
+
+connect();
+</script>
+</body>
+</html>
+)rawliteral";
